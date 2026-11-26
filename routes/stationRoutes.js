@@ -1,9 +1,10 @@
 const express = require('express');
 const { scanKey, writeKey, filterData,scanList,writeList } = require('../services/redisService');
-const { getStations,getStation, getStationRaw } = require('../config/database');
+const { getStations,getStation, getStationRaw, searchStations } = require('../config/database');
 const { appendParametersOfStations,appendParametersOfStation } = require('../models/stationModel');
 const { getParameters } = require('../config/database/parameter_db');
 const { handleValidation: stationValidation} = require('../validation/station/stationParamValidation')
+const { handleValidation: stationSearchValidation} = require('../validation/station/stationSearchValidation')
 const {updateStationPrefixField} = require('../config/database/station_prefix_db')
 const { authenticateToken, authorize, optionalAuthorize,optionalAuthenticateToken } = require('../middlewares/authMiddleware');
 const router = express.Router();
@@ -54,6 +55,16 @@ router.get('/', async (req, res) => {
     return true
     
 });
+
+//busca de postos por nome ou prefixo, retornando os primeiros (limit, padrão 10) em ordem alfabética
+router.get('/search', async (req, res)=>{
+  let {error, value} = await stationSearchValidation(req.query)
+  if(error) return res.status(400).send(error)
+
+  let data = await searchStations(value)
+
+  res.send(data)
+})
 
 router.get('/:id', async (req, res)=>{
   data = await getStation(req.params.id)

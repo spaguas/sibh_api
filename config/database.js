@@ -31,6 +31,36 @@ const getStation = async (id) =>{
     return query
 }
 
+// busca postos por nome ou prefixo, ignorando acentuação e case
+const searchStations = async (options = {}) =>{
+    let term = options.q
+    let limit = options.limit || 10
+
+    let fields = [...serializer.station['default']]
+
+    let query = pg.table('station_prefixes').select(fields)
+
+    query.join('stations', 'stations.id', 'station_prefixes.station_id')
+            .join('cities', 'cities.id', 'stations.city_id')
+            .join('ugrhis', 'ugrhis.id', 'stations.ugrhi_id')
+            .join('subugrhis', 'subugrhis.id', 'stations.subugrhi_id')
+            .join('station_types', 'station_types.id', 'station_prefixes.station_type_id')
+            .join('station_owners', 'station_owners.id', 'station_prefixes.station_owner_id')
+
+    query.where(builder =>{
+        builder.whereRaw("unaccent(station_prefixes.prefix) ILIKE unaccent(?)", `%${term}%`)
+            .orWhereRaw("unaccent(stations.name) ILIKE unaccent(?)", `%${term}%`)
+    })
+
+    if(options.station_type_id){
+        query.where('station_prefixes.station_type_id', options.station_type_id)
+    }
+
+    query.orderBy('stations.name').orderBy('station_prefixes.prefix').limit(limit)
+
+    return query
+}
+
 // retorna o posto sem nenhum join, apenas diferenciado pelo serializador
 const getStationRaw = async (id, serializer_name='very_short') =>{
     let fields = serializer.station[serializer_name]
@@ -179,5 +209,6 @@ module.exports = {
     getParameters,
     newParameters,
     getStation,
+    searchStations,
     getStationRaw // retorna o posto sem nenhum join, apenas diferenciado pelo serializador
 }
