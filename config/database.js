@@ -52,8 +52,15 @@ const searchStations = async (options = {}) =>{
             .orWhereRaw("unaccent(stations.name) ILIKE unaccent(?)", `%${term}%`)
     })
 
+    query.where('station_prefixes.public', true)
+
     if(options.station_type_id){
         query.where('station_prefixes.station_type_id', options.station_type_id)
+    }
+
+    //apenas postos com medição nos últimos 7 dias (nulos são descartados pela comparação)
+    if(options.with_data !== false){
+        query.whereRaw("station_prefixes.date_last_measurement >= NOW() - INTERVAL '7 days'")
     }
 
     query.orderBy('stations.name').orderBy('station_prefixes.prefix').limit(limit)
