@@ -1,3 +1,4 @@
+const crypto = require('crypto')
 const { pg, pgWD } = require("../knex")
 const { handleValidation} = require('../../validation/measurement/nowFluParamsValidation')
 const { handleValidation: WDMeasurementValidation} = require('../../validation/measurement/newMeasurementWDValidation')
@@ -79,6 +80,72 @@ const newMeasurementWD = async (options) =>{
 
 }
 
+//cria medições brutas via webservice a partir do token da estação
+//chuva é salva no prefixo pluviométrico (value) e nivel no fluviométrico (read_value)
+const newMeasurement = async (options) =>{
+    //o token salvo em stations.token_identity é o sha256 do token enviado pela estação
+    let token_identity = crypto.createHash('sha256').update(options.id).digest('hex')
+
+    let station = await pg.table('stations').select('id').where({token_identity}).first()
+
+    if(!station){
+        return {message: 'Estação não encontrada para o identificador informado', status:404}
+    }
+
+    //tipo do prefixo (1: fluviométrico, 2: pluviométrico) -> campo da medição e valor recebido
+    let fields = [
+        {station_type_id: 2, field: 'value', value: options.chuva, param: 'chuva'},
+        {station_type_id: 1, field: 'read_value', value: options.nivel, param: 'nivel'}
+    ].filter(x=>x.value !== undefined)
+
+    let prefixes = await pg.table('station_prefixes').select('id', 'station_type_id')
+        .where({station_id: station.id})
+        .whereIn('station_type_id', fields.map(x=>x.station_type_id))
+
+    let measurements = []
+
+    for(let item of fields){
+        let found = prefixes.filter(x=>x.station_type_id == item.station_type_id)
+
+        if(found.length === 0){
+            return {message: `Estação não possui posto para o campo "${item.param}"`, status:400}
+        }
+        if(found.length > 1){
+            return {message: `Estação possui mais de um posto para o campo "${item.param}"`, status:409}
+        }
+
+        measurements.push({
+            station_prefix_id: found[0].id,
+            date_hour: options.data,
+            [item.field]: item.value,
+            battery_voltage: options.bateria ?? null,
+            measurement_classification_type_id: 3, //BRUTO
+            transmission_type_id: 4, //WEBSERVICE
+            information_origin: 'WS-SIBH-API'
+        })
+    }
+
+    try{
+        //se já existir medição do posto nesta data (webservice), atualiza os valores em vez de falhar
+        //COALESCE evita que o valor de um campo não enviado apague o existente
+        let response = await pg.table('measurements').insert(measurements)
+            .onConflict(['date_hour', 'station_prefix_id', 'transmission_type_id'])
+            .merge({
+                value: pg.raw('COALESCE(EXCLUDED.value, measurements.value)'),
+                read_value: pg.raw('COALESCE(EXCLUDED.read_value, measurements.read_value)'),
+                battery_voltage: pg.raw('COALESCE(EXCLUDED.battery_voltage, measurements.battery_voltage)'),
+                updated_at: pg.fn.now()
+            })
+            .returning('*');
+
+        return {message: 'Medição cadastrada com sucesso', measurements: response, status:200}
+
+    } catch (e){
+        console.log('Erro ao criar medição', e)
+        return {message: 'Erro ao criar medição', error: e.detail, status:500}
+    }
+}
+
 const updateMeasurementFields = async (measurement_id, obj) =>{
     return await pg.table('measurements').where({id: measurement_id}).update(obj).returning('*');
 }
@@ -90,6 +157,7 @@ const updateMeasurementsFields = async (measurement_ids, obj) =>{
 module.exports = {
     getNowMeasurementsFlu,
     newMeasurementWD,
+    newMeasurement,
     updateMeasurementFields,
     updateMeasurementsFields
 }

@@ -6,7 +6,8 @@ const {handleValidation: nowValidation} = require('../validation/measurement/now
 const {handleValidation: fromCityValidation} = require('../validation/measurement/cotFromCityParamsValidation')
 const {handleValidation: measurementHandleValidation} = require('../validation/measurement/measurementParamsValidation');
 const {handleValidation: diagramsParamsValidation} = require('../validation/measurement/diagramsParamsValidation');
-const { getNowMeasurementsFlu, newMeasurementWD, updateMeasurementFields, updateMeasurementsFields } = require('../config/database/measurements');
+const { getNowMeasurementsFlu, newMeasurementWD, newMeasurement, updateMeasurementFields, updateMeasurementsFields } = require('../config/database/measurements');
+const {handleValidation: newMeasurementValidation} = require('../validation/measurement/newMeasurementValidation');
 const { updateStatusValidation, updateStatusesValidation } = require('../validation/measurement/utilValidations');
 const { authenticateToken, authorize, optionalAuthorize,optionalAuthenticateToken } = require('../middlewares/authMiddleware');
 const { getMeasurementsFromDiagram } = require('../config/database/diagrams_db');
@@ -158,6 +159,16 @@ router.get('/cot_from_city', async(req, res)=>{
         res.status(500)
     }
     return true
+})
+
+//cria medições a partir de parâmetros na query (id: token da estação, data, chuva e/ou nivel, bateria)
+router.get('/new', async (req, res)=>{
+    let {error, value} = await newMeasurementValidation(req.query)
+    if(error) return res.status(400).send(error)
+
+    let data = await newMeasurement(value)
+
+    res.status(data.status).send(data)
 })
 
 router.post('/new/webservice_data', async (req, res)=>{
